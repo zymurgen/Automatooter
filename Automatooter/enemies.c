@@ -104,6 +104,20 @@ static void SpawnCell(EnemyGrid *grid, int row, int col)
     };
 }
 
+void KillCell(EnemyGrid *grid, int row, int col)
+{
+    if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return;
+
+    Vector2 worldPos = CellToWorldPos(grid, row, col);
+    grid->current[row][col] = (EnemyCell){
+        .type = ENEMY_NONE,
+        .age = 0,
+        .pos = worldPos,
+        .target = worldPos,
+        .hp = 0.0f
+    };
+}
+
 void SeedGlider(EnemyGrid *grid, int topRow, int leftCol)
 {
     SpawnCell(grid, topRow + 0, leftCol + 1);

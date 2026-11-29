@@ -4,6 +4,7 @@
 
 #define WINDOW_WIDTH 800
 #define WINDOW_HEIGHT 800
+#define NUMBER_OF_BULLETS 100
 
 typedef struct Player {
     Vector2 position;
@@ -25,11 +26,8 @@ typedef struct Bullet {
     Texture2D texture;
 } Bullet;
 
-Bullet bullets[100] = {0};
+Bullet bullets[NUMBER_OF_BULLETS] = {0};
 Texture2D BulletTexture = {0};
-
-
-
 
 void InitPlayer(Player *player, const char *texturePath, Vector2 startPosition, float speed)
 {
@@ -84,47 +82,48 @@ void UpdatePlayer(Player *player, float deltaTime)
                 }
             }
         }
-
-        // // Find an inactive bullet
-        // for (int i = 0; i < 100; i++)
-        // {
-        //     if(bullets[i].active) continue;
-
-        //     if (!bullets[i].active)
-        //     {
-        //         bullets[i].active = true;
-        //         bullets[i].position = (Vector2){player->position.x, player->position.y - player->texture.height / 2};
-        //         bullets[i].velocity = (Vector2){0, -400}; // Upwards
-        //         bullets[i].texture = BulletTexture;
-        //         break;
-        //     }
-        // }
     }
     player->fireCooldown -= deltaTime;
 }
 
-void UpdateBullets(float deltaTime)
+void UpdateBullets(float deltaTime, EnemyGrid *enemyGrid)
 {
-    for (int i = 0; i < 100; i++)
+    for (int i = 0; i < NUMBER_OF_BULLETS; i++)
     {
         if (bullets[i].active)
         {
-            //bullets[i].position.x += bullets[i].velocity.x * deltaTime;
             bullets[i].position.y += bullets[i].velocity.y * deltaTime;
-
-
             // Deactivate bullet if it goes off-screen
             if (bullets[i].position.y < 0)
             {
                 bullets[i].active = false;
             }
+
+            // Check for collisions with enemies
+            for (int r = 0; r < GRID_ROWS; r++)
+            {
+                for (int c = 0; c < GRID_COLS; c++)
+                {
+                    EnemyCell *cell = &enemyGrid->current[r][c];
+                    if (cell->type != ENEMY_NONE)
+                    {   
+                        Rectangle enemyRect = {cell->pos.x - CELL_SIZE / 2, cell->pos.y - CELL_SIZE / 2, CELL_SIZE, CELL_SIZE};
+                        Rectangle bulletRect = {bullets[i].position.x - bullets[i].texture.width / 2, bullets[i].position.y - bullets[i].texture.height / 2, bullets[i].texture.width, bullets[i].texture.height};
+                        if (CheckCollisionRecs(enemyRect, bulletRect))
+                        {
+                           KillCell(enemyGrid, r, c);
+                            bullets[i].active = false;
+                        }
+                    }
+                }
+            }    
         }
     }
 }
 
 void RenderBullets()
 {
-    for (int i = 0; i < 100; i++)
+    for (int i = 0; i < NUMBER_OF_BULLETS; i++)
     {
         if (bullets[i].active)
         {
@@ -135,7 +134,7 @@ void RenderBullets()
 
 int main(void)
 {
-    InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "My first raylib window");
+    InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, "Automatooter!");
     SetTargetFPS(60);
     
     //Starscroller
@@ -172,7 +171,7 @@ int main(void)
         }
 
         UpdateEnemyGrid(&enemyGrid, deltaTime);
-        UpdateBullets(deltaTime);
+        UpdateBullets(deltaTime, &enemyGrid);
         BeginDrawing();
         ClearBackground(BLACK);
         //Update and draw stars
@@ -192,6 +191,7 @@ int main(void)
     }
 
     UnloadTexture(player.texture);
+    UnloadTexture(BulletTexture);
 
     CloseWindow();
     return 0;

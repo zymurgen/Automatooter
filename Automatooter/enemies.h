@@ -34,5 +34,6 @@ void SeedGlider(EnemyGrid *grid, int topRow, int leftCol);
 void UpdateEnemyGrid(EnemyGrid *grid, float dt);
 void DrawEnemyGrid(const EnemyGrid *grid);
 void DrawDebugGrid(const EnemyGrid *grid);
+void KillCell(EnemyGrid *grid, int row, int col);
 
 #endif
