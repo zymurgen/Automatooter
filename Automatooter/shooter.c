@@ -1,40 +1,15 @@
 #include "raylib.h"
+#include "enemies.h"
 #include <stdio.h>
-#include <math.h>
 
 #define WINDOW_WIDTH 800
 #define WINDOW_HEIGHT 800
-
-#define GRID_COLS 16
-#define GRID_ROWS 8
-#define CELL_SIZE 50
-
-typedef enum EnemyType {
-    ENEMY_NONE = 0,
-    ENEMY_DRONE,
-    ENEMY_HEAVY
-} EnemyType;
-
-typedef struct EnemyCell{
-    EnemyType type;
-    int age;
-    Vector2 pos;
-    Vector2 target;
-    float hp;
-} EnemyCell;
-
-typedef struct EnemyGrid {
-    EnemyCell current[GRID_ROWS][GRID_COLS];
-    EnemyCell next[GRID_ROWS][GRID_COLS];
-    Vector2 origin;
-    float stepTimer;
-    float stepInterval;
-} EnemyGrid;
 
 typedef struct Player {
     Vector2 position;
     float speed;
     Texture2D texture;
+    float fireCooldown;
 } Player;
 
 typedef struct Star {
@@ -43,109 +18,17 @@ typedef struct Star {
     float size;
 } Star;
 
-static int CountAliveNeighbors(const EnemyGrid *grid, int row, int col) {
-    int count = 0;
-    for (int dr = -1; dr <= 1; dr++) {
-        for (int dc = -1; dc <= 1; dc++) {
-            if (dr == 0 && dc == 0) continue;
+typedef struct Bullet {
+    Vector2 position;
+    Vector2 velocity;
+    bool active;
+    Texture2D texture;
+} Bullet;
 
-            int r = row + dr;
-            int c = col + dc;
+Bullet bullets[100] = {0};
+Texture2D BulletTexture = {0};
 
-            // Här väljer vi fasta kanter (utanför rutnätet = dött).
-            // Vill du ha wrap-around (toroid) kan du använda modulo istället.
-            if (r >= 0 && r < GRID_ROWS && c >= 0 && c < GRID_COLS) {
-                if (grid->current[r][c].type != ENEMY_NONE) {
-                    count++;
-                }
-            }
-        }
-    }
-    return count;
-}
 
-static Vector2 CellToWorldPos(const EnemyGrid *grid, int row, int col) {
-    return (Vector2){
-        grid->origin.x + col * CELL_SIZE + CELL_SIZE * 0.5f,
-        grid->origin.y + row * CELL_SIZE + CELL_SIZE * 0.5f
-    };
-}
-
-void StepEnemyGrid(EnemyGrid *grid) {
-    for (int r = 0; r < GRID_ROWS; r++) {
-        for (int c = 0; c < GRID_COLS; c++) {
-            int neighbors = CountAliveNeighbors(grid, r, c);
-            EnemyCell curr = grid->current[r][c];
-            bool alive = (curr.type != ENEMY_NONE);
-            bool nextAlive = false;
-
-            if (alive && (neighbors == 2 || neighbors == 3)) {
-                nextAlive = true;
-            } else if (!alive && neighbors == 3) {
-                nextAlive = true;
-            }
-
-            EnemyCell out = {0};
-            out.target = CellToWorldPos(grid, r, c);
-
-            if (nextAlive) {
-                out.age = alive ? curr.age + 1 : 1;
-                out.type = (out.age >= 3) ? ENEMY_HEAVY : ENEMY_DRONE;
-                out.hp = (out.type == ENEMY_HEAVY) ? 30.0f : 10.0f;
-                // Behåll föregående position om cellen redan fanns, annars starta på målet
-                out.pos = alive ? curr.pos : out.target;
-            } else {
-                out.type = ENEMY_NONE;
-                out.pos = out.target;
-            }
-
-            grid->next[r][c] = out;
-        }
-    }
-
-    // Kopiera next -> current
-    for (int r = 0; r < GRID_ROWS; r++) {
-        for (int c = 0; c < GRID_COLS; c++) {
-            grid->current[r][c] = grid->next[r][c];
-        }
-    }
-}
-
-void UpdateEnemyGrid(EnemyGrid *grid, float dt) {
-    grid->stepTimer += dt;
-    if (grid->stepTimer >= grid->stepInterval) {
-        grid->stepTimer -= grid->stepInterval;
-        StepEnemyGrid(grid);
-    }
-
-    // Mjuk förflyttning mot rutnätets målpositioner
-    float moveSpeed = 8.0f;
-    for (int r = 0; r < GRID_ROWS; r++) {
-        for (int c = 0; c < GRID_COLS; c++) {
-            EnemyCell *cell = &grid->current[r][c];
-            if (cell->type != ENEMY_NONE) {
-                float t = 1.0f - expf(-moveSpeed * dt);
-                cell->pos.x += (cell->target.x - cell->pos.x) * t;
-                cell->pos.y += (cell->target.y - cell->pos.y) * t;
-            }
-        }
-    }
-}
-
-void DrawEnemyGrid(const EnemyGrid *grid) {
-    for (int r = 0; r < GRID_ROWS; r++) {
-        for (int c = 0; c < GRID_COLS; c++) {
-            const EnemyCell *cell = &grid->current[r][c];
-            if (cell->type == ENEMY_NONE) continue;
-
-            Color color = (cell->type == ENEMY_HEAVY) ? ORANGE : RED;
-            float radius = (cell->type == ENEMY_HEAVY) ? 16.0f : 12.0f;
-
-            DrawCircleV(cell->pos, radius, color);
-            // Byt ut DrawCircleV mot DrawTexturePro det finns sprite sheets
-        }
-    }
-}
 
 
 void InitPlayer(Player *player, const char *texturePath, Vector2 startPosition, float speed)
@@ -153,6 +36,7 @@ void InitPlayer(Player *player, const char *texturePath, Vector2 startPosition, 
     player->position = startPosition;
     player->speed = speed;
     player->texture = LoadTexture(texturePath);
+    player->fireCooldown = 0.0f;
 }
 
 void RenderStars(Star stars[], int count)
@@ -181,59 +65,73 @@ void UpdatePlayer(Player *player, float deltaTime)
         player->position.x += player->speed * deltaTime;
         
     }
-}
 
-static void InitEnemyGrid(EnemyGrid *grid, Vector2 origin, float stepInterval) {
-    grid->origin = origin;
-    grid->stepInterval = stepInterval;
-    grid->stepTimer = 0.0f;
-
-    for (int r = 0; r < GRID_ROWS; r++) {
-        for (int c = 0; c < GRID_COLS; c++) {
-            Vector2 worldPos = CellToWorldPos(grid, r, c);
-            grid->current[r][c] = (EnemyCell){
-                .type = ENEMY_NONE,
-                .age = 0,
-                .pos = worldPos,
-                .target = worldPos,
-                .hp = 0.0f
-            };
-            grid->next[r][c] = grid->current[r][c];
+    if (IsKeyDown(KEY_SPACE))
+    {
+        if (player->fireCooldown <= 0.0f)
+        {
+            player->fireCooldown = 0.2f; // Cooldown of 0.2 seconds
+            // Fire a bullet
+            for (int i = 0; i < 100; i++)
+            {
+                if (!bullets[i].active)
+                {
+                    bullets[i].active = true;
+                    bullets[i].position = (Vector2){player->position.x, player->position.y - player->texture.height / 2};
+                    bullets[i].velocity = (Vector2){0, -400}; // Upwards
+                    bullets[i].texture = BulletTexture;
+                    break;
+                }
+            }
         }
 
+        // // Find an inactive bullet
+        // for (int i = 0; i < 100; i++)
+        // {
+        //     if(bullets[i].active) continue;
+
+        //     if (!bullets[i].active)
+        //     {
+        //         bullets[i].active = true;
+        //         bullets[i].position = (Vector2){player->position.x, player->position.y - player->texture.height / 2};
+        //         bullets[i].velocity = (Vector2){0, -400}; // Upwards
+        //         bullets[i].texture = BulletTexture;
+        //         break;
+        //     }
+        // }
+    }
+    player->fireCooldown -= deltaTime;
+}
+
+void UpdateBullets(float deltaTime)
+{
+    for (int i = 0; i < 100; i++)
+    {
+        if (bullets[i].active)
+        {
+            //bullets[i].position.x += bullets[i].velocity.x * deltaTime;
+            bullets[i].position.y += bullets[i].velocity.y * deltaTime;
+
+
+            // Deactivate bullet if it goes off-screen
+            if (bullets[i].position.y < 0)
+            {
+                bullets[i].active = false;
+            }
+        }
     }
 }
 
-static void SpawnCell(EnemyGrid *grid, int row, int col) {
-    if (row < 0 || row >= GRID_ROWS || col < 0 || col >= GRID_COLS) return;
-    Vector2 worldPos = CellToWorldPos(grid, row, col);
-    grid->current[row][col] = (EnemyCell){
-        .type = ENEMY_DRONE,
-        .age = 1,
-        .pos = worldPos,
-        .target = worldPos,
-        .hp = 10.0f
-    };
-}
-
-static void SeedGlider(EnemyGrid *grid, int topRow, int leftCol) {
-    SpawnCell(grid, topRow + 0, leftCol + 1);
-    SpawnCell(grid, topRow + 1, leftCol + 2);
-    SpawnCell(grid, topRow + 2, leftCol + 0);
-    SpawnCell(grid, topRow + 2, leftCol + 1);
-    SpawnCell(grid, topRow + 2, leftCol + 2);
-}
-
-static void DrawDebugGrid(const EnemyGrid *grid) {
-    for (int r = 0; r < GRID_ROWS; r++) {
-        for (int c = 0; c < GRID_COLS; c++) {
-            Vector2 pos = CellToWorldPos(grid, r, c);
-            DrawRectangleLines(pos.x - CELL_SIZE/2, pos.y - CELL_SIZE/2, CELL_SIZE, CELL_SIZE, GRAY);
+void RenderBullets()
+{
+    for (int i = 0; i < 100; i++)
+    {
+        if (bullets[i].active)
+        {
+            DrawTexturePro(bullets[i].texture, (Rectangle){0, 0, bullets[i].texture.width, bullets[i].texture.height}, (Rectangle){bullets[i].position.x - bullets[i].texture.width / 2, bullets[i].position.y - bullets[i].texture.height / 2, bullets[i].texture.width, bullets[i].texture.height}, (Vector2){0, 0}, 0.0f, WHITE);
         }
     }
 }
-
-
 
 int main(void)
 {
@@ -253,6 +151,8 @@ int main(void)
     //Load textures
     Player player;
     InitPlayer(&player, "ship.png", (Vector2){WINDOW_WIDTH/2, WINDOW_HEIGHT-200}, 200.0f);
+    BulletTexture = LoadTexture("bullet01.png");
+    
 
 
     // Initialize enemy grid
@@ -272,12 +172,12 @@ int main(void)
         }
 
         UpdateEnemyGrid(&enemyGrid, deltaTime);
-
+        UpdateBullets(deltaTime);
         BeginDrawing();
         ClearBackground(BLACK);
         //Update and draw stars
         RenderStars(stars, 100);
-
+        RenderBullets();
         if(showDebugGrid) {
             DrawDebugGrid(&enemyGrid);
         }
