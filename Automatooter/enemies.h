@@ -3,9 +3,9 @@
 
 #include "raylib.h"
 
-#define GRID_COLS 16
-#define GRID_ROWS 8
-#define CELL_SIZE 50
+#define GRID_COLS 80
+#define GRID_ROWS 50
+#define CELL_SIZE 10
 
 typedef enum EnemyType {
     ENEMY_NONE = 0,

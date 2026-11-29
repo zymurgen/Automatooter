@@ -156,7 +156,7 @@ void DrawEnemyGrid(const EnemyGrid *grid)
             if (cell->type == ENEMY_NONE) continue;
 
             Color color = (cell->type == ENEMY_HEAVY) ? ORANGE : RED;
-            float radius = (cell->type == ENEMY_HEAVY) ? 16.0f : 12.0f;
+            float radius = (cell->type == ENEMY_HEAVY) ? 16.0f/2.0f : 12.0f/2.0f;
             DrawCircleV(cell->pos, radius, color);
         }
     }

@@ -63,6 +63,16 @@ void UpdatePlayer(Player *player, float deltaTime)
         player->position.x += player->speed * deltaTime;
         
     }
+    if (IsKeyDown(KEY_UP) && player->position.y > 0)
+    {
+        player->position.y -= player->speed * deltaTime;
+        
+    }
+    if (IsKeyDown(KEY_DOWN) && player->position.y < WINDOW_HEIGHT)
+    {
+        player->position.y += player->speed * deltaTime;
+        
+    }
 
     if (IsKeyDown(KEY_SPACE))
     {
